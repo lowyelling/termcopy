@@ -145,9 +145,9 @@ func shouldJoin(current currentRaw: String, next nextRaw: String, width: Int?) -
     if isHardBoundary(current: current, next: nextRaw) { return false }
     if isLikelyTerminalWrap(current: current, width: width) { return true }
     if startsNewParagraph(current: current, nextWithoutIndent: nextWithoutIndent) { return false }
+    if current.count < 45 { return false }
     if matches(continuationIndentPattern, nextRaw) { return true }
     if matches(wordHyphenPattern, current) { return true }
-    if current.count < 45 { return false }
     if startsLikeContinuation(nextWithoutIndent) { return true }
     return !endsSentence(current)
 }
