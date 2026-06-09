@@ -228,6 +228,13 @@ func frontmostAppBundleID() -> String? {
     NSWorkspace.shared.frontmostApplication?.bundleIdentifier
 }
 
+/// Rich copies (browsers, Sheets, editors) carry HTML/RTF/file types alongside
+/// a plain-text fallback. setClipboardText clears every representation, so
+/// unwrapping one of these would strip the formatting the user copied.
+func pasteboardHasRichContent(_ pb: NSPasteboard) -> Bool {
+    pb.availableType(from: [.html, .rtf, .fileURL]) != nil
+}
+
 // MARK: - Modes
 
 func testMode() {
@@ -252,6 +259,7 @@ func testMode() {
 func processClipboardChange(pasteboard: NSPasteboard, lastChangeCount: inout Int) {
     guard let current = getClipboardText() else { return }
     guard let app = frontmostAppBundleID(), terminalApps.contains(app) else { return }
+    guard !pasteboardHasRichContent(pasteboard) else { return }
     guard current.count <= maxProcessSize else { return }
 
     let result = unwrap(current)
