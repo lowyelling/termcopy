@@ -249,40 +249,73 @@ func testMode() {
     }
 }
 
+/// One-shot: unwrap whatever is on the clipboard right now and write it back,
+/// regardless of which app is frontmost. For copies made from apps the watcher
+/// doesn't whitelist (Obsidian, browsers, chat apps).
+func unwrapMode() {
+    guard let text = getClipboardText(), !text.isEmpty else {
+        print("Clipboard is empty.")
+        return
+    }
+
+    let result = unwrap(text)
+    guard result != text else {
+        print("No changes (already unwrapped).")
+        return
+    }
+
+    setClipboardText(result)
+    let before = text.components(separatedBy: "\n").count
+    let after = result.components(separatedBy: "\n").count
+    print("Unwrapped \(before) → \(after) lines.")
+}
+
+let dbgFmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"; return f }()
+func dbg(_ s: String) { print("[\(dbgFmt.string(from: Date()))] \(s)") }
+
 func processClipboardChange(pasteboard: NSPasteboard, lastChangeCount: inout Int) {
-    guard let current = getClipboardText() else { return }
-    guard let app = frontmostAppBundleID(), terminalApps.contains(app) else { return }
-    guard current.count <= maxProcessSize else { return }
+    guard let current = getClipboardText() else { dbg("  proc: no text -> skip"); return }
+    let front = frontmostAppBundleID()
+    guard let app = front, terminalApps.contains(app) else { dbg("  proc: frontmost=\(front ?? "nil") not whitelisted -> skip"); return }
+    guard current.count <= maxProcessSize else { dbg("  proc: \(current.count) chars > max -> skip"); return }
 
     let result = unwrap(current)
-    guard result != current else { return }
+    guard result != current else { dbg("  proc: unwrap no-op (already clean) -> skip"); return }
 
     setClipboardText(result)
     lastChangeCount = pasteboard.changeCount
 
     let linesBefore = current.components(separatedBy: "\n").count
     let linesAfter = result.components(separatedBy: "\n").count
-    print("Unwrapped: \(linesBefore) lines → \(linesAfter) lines (from \(app))")
+    dbg("  proc: UNWRAPPED \(linesBefore)->\(linesAfter) lines, \(current.count)->\(result.count) chars, new cc=\(pasteboard.changeCount) (from \(app))")
 }
 
 func watch() {
+    setvbuf(stdout, nil, _IONBF, 0) // unbuffered so the debug log flushes every line
+
     let pasteboard = NSPasteboard.general
     var lastChangeCount = pasteboard.changeCount
 
-    print("termCopy running. Ctrl+C to stop.")
-    print("Watching: \(terminalApps.sorted().joined(separator: ", "))")
-    print()
+    dbg("termCopy [DEBUG BUILD] running. initial cc=\(lastChangeCount)")
 
     signal(SIGINT) { _ in
         print("\nStopped.")
         exit(0)
     }
 
+    var ticks = 0
     while true {
         usleep(100_000) // 0.1s — only checks changeCount (one integer compare)
+        ticks += 1
 
         let currentChangeCount = pasteboard.changeCount
+
+        if ticks % 20 == 0 { // ~2s heartbeat: proves the loop is alive and shows its state
+            dbg("HEARTBEAT tick=\(ticks) cc=\(currentChangeCount) last=\(lastChangeCount) front=\(frontmostAppBundleID() ?? "nil")")
+        }
+
         guard currentChangeCount != lastChangeCount else { continue }
+        dbg("CHANGE \(lastChangeCount)->\(currentChangeCount) front=\(frontmostAppBundleID() ?? "nil")")
         lastChangeCount = currentChangeCount
 
         processClipboardChange(pasteboard: pasteboard, lastChangeCount: &lastChangeCount)
@@ -293,6 +326,8 @@ func watch() {
 
 if CommandLine.arguments.contains("--test") {
     testMode()
+} else if CommandLine.arguments.contains("--unwrap") {
+    unwrapMode()
 } else {
     watch()
 }
